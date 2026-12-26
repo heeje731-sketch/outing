@@ -56,19 +56,19 @@ header p{margin:6px 0 0;font-weight:700;font-size:16px;opacity:.92}
 .c small{display:block;font-size:14px;color:var(--sub)}
 .c .t{font-size:14px;font-weight:900;color:var(--navy);white-space:nowrap}
 :root[data-theme=dark] .c .t{color:#9DB4FF}
-.c.past .n{background:var(--navy);border-color:var(--navy);color:#fff}
+.c.past .n{background:#A3AABD;border-color:#A3AABD;color:#fff}.c.past b,.c.past small{color:#9097AB}
 .c.todo b{color:var(--sub)}
 .c.here{background:light-dark(#E6F4EA,#1E3A28);margin:0 -8px;padding:6px 8px}
 .c.here .n{background:var(--ok);border-color:var(--ok);color:#fff}
 .m{min-height:34px}
 .m i{justify-self:center;width:4px;height:100%;min-height:34px;background:var(--line);border-radius:2px}
 .m span{font-size:13px;color:var(--sub)}
-.m.past i{background:var(--navy)}
+.m.past i{background:#A3AABD}
 .m.on i{background:repeating-linear-gradient(var(--go) 0 6px,transparent 6px 10px);animation:flow .8s linear infinite;background-size:4px 10px}
 .m.on span{color:var(--go);font-weight:900;font-size:15px}
 @keyframes flow{to{background-position:0 10px}}
 .badge{font-size:12px;font-weight:900;color:#fff;border-radius:999px;padding:3px 10px;white-space:nowrap}
-.c.here .badge{background:var(--ok)}.m.on .badge{background:var(--go);color:#fff;font-size:12px}
+.c.here .badge{background:var(--ok)}.c .badge.fin{background:#A3AABD;color:#fff}.m.on .badge{background:var(--go);color:#fff;font-size:12px}
 </style>
 <main>
 <section id="now" aria-live="polite">
@@ -234,7 +234,7 @@ function render(){
   COURSES.forEach((c,i)=>{
     const cs = i*2;
     const cls = i===here && si!==6 ? 'here' : si>=cs ? 'past' : 'todo';
-    const right = cls==='here' ? '<span class="badge">여기!</span>' : `<span class="t">${esc(c.time)}</span>`;
+    const right = cls==='here' ? '<span class="badge">현재 여기!</span>' : cls==='past' ? '<span class="badge fin">완료</span>' : `<span class="t">${esc(c.time)}</span>`;
     h += `<div class="c ${cls}"><span class="n">${i+1}</span><div><b>${i+1}코스 · ${esc(c.name)}</b><small>${esc(c.what)}</small></div>${right}</div>`;
     if(i<3){
       const ms = cs+1, mc = si===ms ? 'on' : si>ms ? 'past' : '';
