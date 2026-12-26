@@ -68,7 +68,13 @@ header p{margin:6px 0 0;font-weight:700;font-size:16px;opacity:.92}
 .m.on span{color:var(--go);font-weight:900;font-size:15px}
 @keyframes flow{to{background-position:0 10px}}
 .badge{font-size:12px;font-weight:900;color:#fff;border-radius:999px;padding:3px 10px;white-space:nowrap}
-.c.here .badge{background:var(--ok)}.c .badge.fin{background:#A3AABD;color:#fff}.m.on .badge{background:var(--go);color:#fff;font-size:12px}
+.c.here .badge{background:var(--ok)}
+.c.here{animation:hl 1.4s ease-in-out infinite}
+.c.here .n{animation:glow 1.4s ease-out infinite}
+.c.here .badge{animation:twinkle 1s ease-in-out infinite}
+@keyframes hl{50%{background:light-dark(#C9EBD3,#24502F)}}
+@keyframes glow{0%{box-shadow:0 0 0 0 #2B8A3Eaa}100%{box-shadow:0 0 0 14px #2B8A3E00}}
+@keyframes twinkle{50%{transform:scale(1.12);box-shadow:0 0 12px 2px #FFE066}}.c .badge.fin{background:#A3AABD;color:#fff}.m.on .badge{background:var(--go);color:#fff;font-size:12px}
 </style>
 <main>
 <section id="now" aria-live="polite">
@@ -95,6 +101,26 @@ header p{margin:6px 0 0;font-weight:700;font-size:16px;opacity:.92}
 <section id="hist">
   <h2>오늘의 발자취</h2>
   <ol id="log"></ol>
+</section>
+
+<style>
+#photos{margin-top:28px}
+#photos h2{font-size:24px;margin-bottom:10px}
+#gal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.tile{position:relative;aspect-ratio:1;border:0;padding:0;border-radius:12px;overflow:hidden;background:var(--line)}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile .play{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:28px;background:#0004;text-shadow:0 2px 6px #0008}
+#gal .empty{grid-column:1/-1;color:var(--sub);margin:0}
+#view{padding:12px}
+#vbody img,#vbody video,#vbody iframe{display:block;width:100%;border:0;border-radius:12px;background:#000}
+#vbody img{max-height:72vh;object-fit:contain}
+#vbody iframe{aspect-ratio:9/16;max-height:72vh}
+#vcap{margin:10px 4px 0;font-weight:500}
+#vtime{margin:2px 4px 0;font-size:14px;color:var(--sub)}
+</style>
+<section id="photos">
+  <h2>오늘의 사진</h2>
+  <div id="gal"></div>
 </section>
 
 <style>
@@ -153,9 +179,22 @@ input{font:inherit;font-size:16px;padding:12px 14px;border-radius:12px;border:2p
     <label class="lbl" for="memo">한마디 남기기 (선택)</label>
     <input id="memo" maxlength="80" placeholder="예: 다들 신나게 놀고 있어요!">
     <div class="row"><button class="btn" id="saveMemo" type="button">한마디만 올리기</button><button class="btn ghost" id="undo" type="button">되돌리기</button></div>
+    <div style="margin-top:16px;border-top:1px dashed var(--line);padding-top:14px">
+      <label class="lbl" for="files">사진·동영상 올리기 (위 한마디가 설명으로 붙어요)</label>
+      <label class="btn" for="files" style="display:flex;align-items:center;justify-content:center;margin-top:8px;background:var(--ok)">사진·동영상 고르기</label>
+      <input id="files" type="file" accept="image/*,video/*" multiple style="position:absolute;opacity:0;width:1px;height:1px">
+      <p class="lbl" style="margin:6px 0 0;font-weight:400">동영상은 1분 이내 짧은 것으로 올려 주세요.</p>
+    </div>
   </div>
   <p id="msg" role="status"></p>
   <div class="row"><button class="btn ghost" id="close" type="button">닫기</button></div>
+</dialog>
+
+<dialog id="view" aria-label="크게 보기">
+  <div id="vbody"></div>
+  <p id="vcap"></p>
+  <p id="vtime"></p>
+  <div class="row"><button class="btn ghost" id="vdel" type="button" hidden>이 파일 지우기</button><button class="btn" id="vclose" type="button">닫기</button></div>
 </dialog>
 
 <script>
@@ -186,7 +225,7 @@ const KIND = {go:['go','이동 중'], ok:['ok','도착'], done:['done','완료']
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = t => new Date(t).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'});
-let state = {log:[]}, pass = '';
+let state = {log:[],media:[]}, pass = '', demoMedia = [], galKey = '', galList = [], cur = null, authed = false;
 
 $('demo').style.display = API ? 'none' : 'block';
 
@@ -196,7 +235,8 @@ function demoSet(s){ try{ localStorage.setItem('outing-demo2', JSON.stringify(s)
 async function load(){
   try{
     if(API){ const r = await fetch(API+'?t='+Date.now()); state = await r.json(); if(!state.log) state.log=[]; }
-    else state = demoGet();
+    else { state = demoGet(); state.media = demoMedia; }
+    if(!state.media) state.media = [];
     render();
   }catch(e){ $('ago').textContent = '연결이 잠시 끊겼어요. 새로고침을 눌러 주세요.'; }
 }
@@ -204,12 +244,14 @@ async function load(){
 async function send(body){
   if(API){
     const r = await fetch(API,{method:'POST',body:JSON.stringify({...body,password:pass})});
-    const d = await r.json(); if(!d.ok) throw new Error(d.error||'fail'); state = d.state;
+    const d = await r.json(); if(!d.ok) throw new Error(d.error||'fail'); state = d.state; if(!state.media) state.media=[];
   }else{
     if(pass!=='1226') throw new Error('pw');
+    if(body.action==='upload'){ demoMedia.push({id:'demo'+Date.now(),type:body.mime.startsWith('video')?'video':'image',src:body.src,c:body.caption||'',t:Date.now()}); state.media=demoMedia; render(); return; }
+    if(body.action==='delmedia'){ demoMedia = demoMedia.filter(m=>m.id!==body.id); state.media=demoMedia; render(); return; }
     const s = demoGet();
     if(body.action==='undo') s.log.pop(); else s.log.push({s:body.step,n:body.note||'',t:Date.now()});
-    demoSet(s); state = s;
+    demoSet(s); state = s; state.media = demoMedia;
   }
   render();
 }
@@ -247,6 +289,7 @@ function render(){
   $('note').style.display = note ? 'block' : 'none';
   $('note').textContent = note ? '인솔자 한마디 · '+note : '';
   tick();
+  renderMedia();
 
   $('log').innerHTML = state.log.length ? state.log.slice().reverse().map(e=>{
     const s = STEPS[e.s];
@@ -257,6 +300,61 @@ function render(){
 
   $('presets').innerHTML = STEPS.map((s,i)=>`<button type="button" data-i="${i}" class="${s.kind==='go'?'mv ':''}${i===si?'on':''}">${esc(s.label)}<span style="background:var(--${s.kind==='go'?'go':s.kind==='ok'?'ok':'navy'})">${KIND[s.kind][1]}</span></button>`).join('');
 }
+
+const thumb = (id,w) => 'https://drive.google.com/thumbnail?id='+encodeURIComponent(id)+'&sz=w'+w;
+function renderMedia(){
+  const m = (state.media||[]).slice().reverse();
+  const key = m.map(x=>x.id).join(',');
+  if(key===galKey) return;
+  galKey = key; galList = m;
+  $('gal').innerHTML = m.length ? m.map((x,i)=>`<button type="button" class="tile" data-k="${i}" aria-label="${x.type==='video'?'동영상':'사진'} 크게 보기"><img src="${esc(x.src && x.type==='image' ? x.src : thumb(x.id,500))}" alt="" loading="lazy">${x.type==='video'?'<span class="play" aria-hidden="true">▶</span>':''}</button>`).join('') : '<p class="empty">아직 올라온 사진이 없어요.</p>';
+}
+$('gal').addEventListener('click', e=>{
+  const b = e.target.closest('.tile'); if(!b) return;
+  const x = galList[+b.dataset.k]; if(!x) return; cur = x;
+  const v = $('vbody');
+  if(x.type==='video') v.innerHTML = x.src ? `<video src="${esc(x.src)}" controls playsinline></video>` : `<iframe src="https://drive.google.com/file/d/${encodeURIComponent(x.id)}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe>`;
+  else v.innerHTML = `<img src="${esc(x.src || thumb(x.id,1600))}" alt="">`;
+  $('vcap').textContent = x.c || '';
+  $('vtime').textContent = fmt(x.t) + (x.type==='video' && !x.src ? ' · 영상이 안 나오면 잠시 뒤 다시 열어 주세요' : '');
+  $('vdel').hidden = !authed;
+  $('view').showModal();
+});
+$('vclose').addEventListener('click', ()=>{ $('view').close(); $('vbody').innerHTML=''; });
+$('vdel').addEventListener('click', async ()=>{
+  if(!cur) return; $('vdel').textContent='지우는 중…';
+  try{ await send({action:'delmedia',id:cur.id}); $('view').close(); $('vbody').innerHTML=''; }
+  catch(e){ alertMsg('지우지 못했어요.'); }
+  $('vdel').textContent='이 파일 지우기';
+});
+function alertMsg(t){ $('vtime').textContent = t; }
+
+function shrink(f){ return new Promise((res,rej)=>{ const img=new Image(), u=URL.createObjectURL(f);
+  img.onload=()=>{ const k=Math.min(1,1600/Math.max(img.width,img.height)), c=document.createElement('canvas');
+    c.width=Math.round(img.width*k); c.height=Math.round(img.height*k); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg',0.85)); };
+  img.onerror=()=>{ URL.revokeObjectURL(u); rej(new Error('img')); }; img.src=u; }); }
+function readB64(f){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(f); }); }
+
+$('files').addEventListener('change', async e=>{
+  const fs = [...e.target.files]; e.target.value=''; if(!fs.length) return;
+  const cap = $('memo').value.trim(); let ok=0;
+  for(let i=0;i<fs.length;i++){
+    const f = fs[i];
+    $('msg').textContent = (i+1)+' / '+fs.length+' 올리는 중… 화면을 닫지 말아 주세요';
+    try{
+      let url, mime;
+      if(f.type.startsWith('video/')){
+        if(f.size > 35*1024*1024){ $('msg').textContent='"'+f.name+'"은(는) 너무 커서 건너뛰었어요. 짧은 영상으로 올려 주세요.'; await new Promise(r=>setTimeout(r,1800)); continue; }
+        url = API ? await readB64(f) : URL.createObjectURL(f); mime = f.type;
+      }else{ url = await shrink(f); mime = 'image/jpeg'; }
+      await send({action:'upload', name:f.name.replace(/\.[^.]+$/,'')+(mime==='image/jpeg'?'.jpg':''), mime, caption:cap, data: API ? url.split(',')[1] : '', src: API ? '' : url});
+      ok++;
+    }catch(err){ $('msg').textContent = err.message==='pw' ? '비밀번호가 맞지 않아요.' : '"'+f.name+'" 올리기에 실패했어요.'; await new Promise(r=>setTimeout(r,1800)); }
+  }
+  $('memo').value='';
+  $('msg').textContent = ok+'개 올렸어요.';
+});
 
 function tick(){
   const last = state.log[state.log.length-1];
@@ -272,7 +370,7 @@ $('pwForm').addEventListener('submit', async e=>{
   e.preventDefault(); pass = $('pw').value.trim();
   if(!API && pass!=='1226'){ $('msg').textContent='비밀번호가 맞지 않아요.'; return; }
   if(API){ try{ const r=await fetch(API,{method:'POST',body:JSON.stringify({action:'check',password:pass})}); const d=await r.json(); if(!d.ok){ $('msg').textContent='비밀번호가 맞지 않아요.'; return; } }catch(err){ $('msg').textContent='연결이 안 돼요. 다시 시도해 주세요.'; return; } }
-  $('login').hidden = true; $('panel').hidden = false; $('msg').textContent='';
+  authed = true; $('login').hidden = true; $('panel').hidden = false; $('msg').textContent='';
 });
 async function act(body, ok){
   $('msg').textContent='올리는 중…';
